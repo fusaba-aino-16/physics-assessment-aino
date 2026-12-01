@@ -179,16 +179,18 @@ function topicEvidence(row){return row.answered===0?'待补答':row.earned===row
     if(path==='session')return {module:'gaokao'};
     if(path==='start'){
       if(body.module!=='gaokao')throw Error('本页面用于高考知识检测');
-      if(!paper){
+      if(saved.result&&!body.newPaper)return {completed:true};
+      if(body.newPaper&&!saved.result)throw Error('当前已有一份未完成的检测，请继续作答。');
+      if(!paper||body.newPaper){
+        if(body.newPaper){
+          try{localStorage.removeItem(draftKey(saved.ids.join('.')));localStorage.removeItem(draftKey('GK20261201'));}catch{}
+          saved={answers:{}};
+        }
         paper=shuffle(gaokao());
         saved.ids=paper.map(q=>q.id);
         saveOffline();
       }
-      if(saved.result){
-        queueMicrotask(()=>result(saved.result));
-        throw Error('本次检测已完成');
-      }
-      return {id:'GK20261201',questions:paper.map(({answer,module,...q})=>q),answers:structuredClone(saved.answers)};
+      return {id:saved.ids.join('.'),questions:paper.map(({answer,module,...q})=>q),answers:structuredClone(saved.answers)};
     }
     if(path==='save'){saved.answers=body.answers;saveOffline();return {};}
     if(path==='submit'){
@@ -286,9 +288,17 @@ function updateSaveStatus(attempt){
   const retry=content.querySelector('#retry-save');
   if(retry)retry.hidden=!attempt.failed;
 }
-async function start(id,studied){
-  const attempt=await api('start',{module:id,books:studied});
-  const draft=readDraft(attempt.id);
+async function start(id,studied,newPaper=false){
+  const attempt=await api('start',{module:id,books:studied,newPaper});
+  if(attempt.completed){
+    show('当前浏览器已有一份作答记录','<p>你可以查看上一份报告，或重新抽取 20 道题开始检测。开始新检测会替换本机的上一份记录。</p><div class="actions"></div>'+feedback);
+    action('开始新检测',async()=>{
+      try{await start(id,studied,true);}catch(e){message(e.message);}
+    });
+    action('查看上一份报告',()=>result(),'ghost');
+    return;
+  }
+  const draft=readDraft(attempt.id)||readDraft('GK20261201');
   const validIds=new Set(attempt.questions.map(q=>q.id));
   const pending=Object.fromEntries(Object.entries(draft?.pending||{}).filter(([key])=>validIds.has(key)));
   active={...attempt,module:id,answers:{...attempt.answers,...pending},pending,marked:new Set((draft?.marked||[]).filter(key=>validIds.has(key))),navOpen:matchMedia('(min-width: 651px)').matches,saveStatus:'进度已保存',queue:Promise.resolve(),revision:0,failed:false};
@@ -436,6 +446,7 @@ function result(){
     link.href=url;link.download='高考物理检测报告.txt';link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
+  action('开始新检测',()=>start('gaokao'),'ghost');
   action('返回',()=>panel.close(),'ghost');
 }
 async function account(){
