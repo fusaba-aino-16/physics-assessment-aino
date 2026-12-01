@@ -59,6 +59,13 @@ button:disabled{opacity:.55;cursor:wait} .status{overflow-wrap:anywhere}
 dialog.exam{width:min(900px,100% - 28px);padding:24px}
 .exam-toolbar{display:flex;justify-content:space-between;align-items:center;gap:15px;padding:12px 0;border-bottom:1px solid var(--line)}
 .exam-toolbar .progress{flex:1;margin:0}
+.exam-clock{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--muted);font-size:.86rem;font-variant-numeric:tabular-nums}
+.exam-clock strong{color:var(--ink)}
+.question-map button.unsure{background:#f6efdb;border-color:#c7a962}
+.report-time{margin-block:18px}.report-time summary{cursor:pointer;font-weight:700}
+.report-time table{width:100%;margin-top:8px;border-collapse:collapse;font-size:.9rem}
+.report-time th,.report-time td{text-align:left;padding:7px 5px;border-bottom:1px solid var(--line)}
+.report-time th:last-child,.report-time td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .save-line{font-size:.86rem;color:var(--muted);display:flex;align-items:center;gap:6px;min-height:28px}
 .exam-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(178px,215px);gap:22px;align-items:start;padding-top:17px}
 .exam-tags{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
@@ -82,7 +89,7 @@ dialog.exam{width:min(900px,100% - 28px);padding:24px}
 @media(max-width:620px){.resource-list{grid-template-columns:1fr;gap:0}.resource-list article{padding-inline:2px}}
 </style><style>.mastery-grid{display:grid;gap:10px;margin:16px 0}.mastery-card{padding:10px 12px;border:1px solid var(--line);border-radius:10px}.mastery-card summary{cursor:pointer;font-weight:700}.mastery-card meter{display:block;width:100%;margin:6px 0}.mastery-card li{margin:6px 0}.mastery-card ul{padding-left:1.5em}</style></head>
 <body>
-<header><div class="wrap top"><a class="brand" href="./"><span class="mark" aria-hidden="true">φ</span>物理家教</a><button id="login" type="button">输入邀请码</button></div></header>
+<header><div class="wrap top"><a class="brand" href="./"><span class="mark" aria-hidden="true">φ</span>Aino's physics lab</a><button id="login" type="button">输入邀请码</button></div></header>
 <main class="wrap" id="parent-page">
 <div class="hero"><div class="art" aria-hidden="true"><i class="orbit" style="--angle:-26deg"></i><i class="orbit" style="--angle:37deg"></i><i class="orbit" style="--angle:96deg"></i><i class="core"></i></div>
 <div class="hero-copy"><h1>初高中物理辅导</h1><p id="hero-description">输入老师发来的邀请码，开始或继续检测。新卷共 20 题。</p><form id="family-invite" class="family-form"><label for="family-code">检测邀请码</label><div class="family-entry"><input id="family-code" name="code" class="field" placeholder="输入老师发来的邀请码" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button type="submit">进入检测</button></div><p role="status" id="family-status"></p></form></div></div>
@@ -138,6 +145,7 @@ function gaokao(){
   return questions;
 }
 
+const unsureAnswer='unsure';
 function masteryReport(questions,answers){
   const blocks=new Map(), topics=new Map();
   for(const q of questions){
@@ -145,20 +153,21 @@ function masteryReport(questions,answers){
     const chosen=answers[q.id]||[];
     const demonstrated=chosen.length===q.answer.length&&q.answer.every(key=>chosen.includes(key));
     const block=blocks.get(q.module)||{topic:q.module.split('：').at(-1),earned:0,total:0,sampled:0};
-    const topic=topics.get(q.knowledge_point)||{topic:q.knowledge_point,module:q.module,earned:0,total:0,sampled:0,answered:0};
+    const topic=topics.get(q.knowledge_point)||{topic:q.knowledge_point,module:q.module,earned:0,total:0,sampled:0,answered:0,unsure:0};
     for(const row of [block,topic]){
       row.total+=weight;
       row.earned+=demonstrated?weight:0;
       row.sampled++;
     }
-    topic.answered+=Number(chosen.length>0);
+    topic.unsure+=Number(chosen.includes(unsureAnswer));
+    topic.answered+=Number(chosen.length>0&&!chosen.includes(unsureAnswer));
     blocks.set(q.module,block);
     topics.set(q.knowledge_point,topic);
   }
   return [...blocks.entries()].map(([module,block])=>({...block,topics:[...topics.values()].filter(q=>q.module===module)}));
 }
 function percent(row){return Math.round(100*row.earned/row.total);}
-function topicEvidence(row){return row.answered===0?'待补答':row.earned===row.total?'已展现':'建议复核';}
+function topicEvidence(row){return row.answered===0?(row.unsure?'可优先复习':'待补答'):row.earned===row.total?'已展现':'建议复核';}
 
   const localKey='physics-gk20261201-pages-v1';
   let permitted=false;
@@ -167,6 +176,10 @@ function topicEvidence(row){return row.answered===0?'待补答':row.earned===row
   const byId=new Map(bank.map(q=>[q.id,q]));
   if(!Array.isArray(saved.ids)||![20,30].includes(saved.ids.length)||new Set(saved.ids).size!==saved.ids.length||saved.ids.some(id=>!byId.has(id)))saved={answers:{}};
   let paper=saved.ids?.map(id=>byId.get(id));
+  function setTiming(timing){
+    saved.timing=timing;
+    saveOffline();
+  }
   const saveOffline=()=>{try{localStorage.setItem(localKey,JSON.stringify(saved));}catch{}};
   const config=Promise.resolve({demo:false});
   async function api(path,body){
@@ -188,6 +201,7 @@ function topicEvidence(row){return row.answered===0?'待补答':row.earned===row
         }
         paper=shuffle(gaokao());
         saved.ids=paper.map(q=>q.id);
+        saved.timing={total:0,questions:{},partial:false};
         saveOffline();
       }
       return {id:saved.ids.join('.'),questions:paper.map(({answer,module,...q})=>q),answers:structuredClone(saved.answers)};
@@ -232,7 +246,7 @@ function modulePage(id){
   const n=id==='grade-10'?2:5;
   const max=id==='grade-10'?3:6;
   show(names[id],'<p>'+descriptions[index]+'</p>'+
-    (id==='competition'?'':'<p class="note">本次 '+(id==='gaokao'?(paper?.length||20):12)+' 题。完成后可下载作答报告。</p>')+
+    (id==='competition'?'':'<p class="note">本次 '+(id==='gaokao'?(paper?.length||20):12)+' 题。暂时退出或切到其他标签页时会暂停计时，完成后可下载作答报告。</p>')+
     (high?'<fieldset><legend>确认已学完的教材</legend><p>可按你学校的实际进度调整。</p>'+books.slice(0,max).map((b,i)=>'<label class="study"><input type="checkbox" value="'+b+'" '+(i<n?'checked':'')+'> '+b+'</label>').join('')+'</fieldset>':'')+
     '<div class="actions"></div>'+feedback);
   if(id==='competition')return;
@@ -280,6 +294,47 @@ function writeDraft(attempt){
     return true;
   }catch{return false;}
 }
+let clockStarted=null, clockTimer=null, clockQuestion=null;
+function formatTime(ms){
+  if(ms==null)return '未记录';
+  const seconds=Math.floor(ms/1000);
+  return (seconds>=3600?Math.floor(seconds/3600)+' 小时 ':'')+
+    Math.floor(seconds/60)%60+' 分 '+seconds%60+' 秒';
+}
+function recordTime(){
+  if(clockStarted===null)return;
+  const now=performance.now();
+  const elapsed=Math.max(0,now-clockStarted);
+  clockStarted=now;
+  const timing=active.timing;
+  timing.total+=elapsed;
+  if(clockQuestion)timing.questions[clockQuestion]=(timing.questions[clockQuestion]||0)+elapsed;
+  setTiming(timing);
+  const total=content.querySelector('#total-time');
+  const current=content.querySelector('#question-time');
+  if(total)total.textContent=formatTime(timing.total);
+  if(current)current.textContent=formatTime(timing.questions[clockQuestion]||0);
+}
+function pauseClock(){
+  recordTime();
+  clockStarted=null;
+  clearInterval(clockTimer);
+  clockTimer=null;
+}
+function resumeClock(){
+  if(!active||ready||!panel.open||document.hidden||clockStarted!==null||!content.querySelector('#total-time'))return;
+  clockStarted=performance.now();
+  clockTimer=setInterval(recordTime,1000);
+}
+function timerDisplay(){
+  return '<div class="exam-clock"><span>总用时 <strong id="total-time">'+formatTime(active.timing.total)+'</strong></span>'+
+    (clockQuestion?'<span>本题 <strong id="question-time">'+formatTime(active.timing.questions[clockQuestion]||0)+'</strong></span>':'')+'</div>';
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseClock();else resumeClock();});
+window.addEventListener('pagehide',pauseClock);
+window.addEventListener('pageshow',resumeClock);
+panel.addEventListener('cancel',pauseClock);
+panel.addEventListener('close',()=>{if(!panel.open)pauseClock();});
 function updateSaveStatus(attempt){
   if(active!==attempt||!panel.open)return;
   const indicator=content.querySelector('#save-status');
@@ -301,7 +356,9 @@ async function start(id,studied,newPaper=false){
   const draft=readDraft(attempt.id)||readDraft('GK20261201');
   const validIds=new Set(attempt.questions.map(q=>q.id));
   const pending=Object.fromEntries(Object.entries(draft?.pending||{}).filter(([key])=>validIds.has(key)));
-  active={...attempt,module:id,answers:{...attempt.answers,...pending},pending,marked:new Set((draft?.marked||[]).filter(key=>validIds.has(key))),navOpen:matchMedia('(min-width: 651px)').matches,saveStatus:'进度已保存',queue:Promise.resolve(),revision:0,failed:false};
+  pauseClock();
+  const timing=saved.timing||{total:0,questions:{},partial:true};
+  active={...attempt,module:id,timing,answers:{...attempt.answers,...pending},pending,marked:new Set((draft?.marked||[]).filter(key=>validIds.has(key))),navOpen:matchMedia('(min-width: 651px)').matches,saveStatus:'进度已保存',queue:Promise.resolve(),revision:0,failed:false};
   ready=false;
   const first=active.questions.findIndex(q=>!active.answers[q.id]?.length);
   position=Number.isInteger(draft?.position)&&draft.position>=0&&draft.position<attempt.questions.length?draft.position:Math.max(0,first);
@@ -337,6 +394,7 @@ function save(){
   });
 }
 function go(index){
+  pauseClock();
   position=index;
   writeDraft(active);
   question();
@@ -349,26 +407,30 @@ function renderNavigation(container){
   map.replaceChildren();
   active.questions.forEach((q,i)=>{
     const complete=Boolean(active.answers[q.id]?.length), marked=active.marked.has(q.id);
+    const unsure=active.answers[q.id]?.includes(unsureAnswer);
     const button=document.createElement('button');
     button.type='button';button.textContent=i+1;
-    button.className=(complete?'answered ':'')+(marked?'marked':'');
-    button.setAttribute('aria-label','第 '+(i+1)+' 题，'+(complete?'已作答':'未作答')+(marked?'，待回看':''));
+    button.className=(unsure?'unsure ':complete?'answered ':'')+(marked?'marked':'');
+    button.setAttribute('aria-label','第 '+(i+1)+' 题，'+(unsure?'不会做':complete?'已作答':'未作答')+(marked?'，待回看':''));
     if(i===position)button.setAttribute('aria-current','step');
     button.onclick=()=>go(i);
     map.append(button);
   });
 }
 function question(){
+  pauseClock();
   const q=active.questions[position];
+  clockQuestion=q.id;
   const chosen=active.answers[q.id]||[];
   const freq={H:'高频',M:'中频',L:'低频'};
   const navOpen=active.navOpen?' open':'';
-  show(names[active.module],'<div class="exam-toolbar"><div class="progress"><span></span><progress aria-label="作答进度" max="'+active.questions.length+'"></progress></div><div class="save-line"><span id="save-status" role="status"></span><button id="retry-save" class="text-action" type="button" hidden>重试保存</button></div></div>'+
+  show(names[active.module],'<div class="exam-toolbar"><div class="progress"><span></span><progress aria-label="作答进度" max="'+active.questions.length+'"></progress></div>'+timerDisplay()+'<div class="save-line"><span id="save-status" role="status"></span><button id="retry-save" class="text-action" type="button" hidden>重试保存</button></div></div>'+
     '<div class="exam-layout"><section class="exam-question" aria-label="当前题目"><div class="exam-tags"><strong>第 '+(position+1)+' 题</strong><span>'+(q.type==='single'?'单选':'多选')+'</span><span>难度 '+q.difficulty+'</span>'+(q.frequency?'<span>'+esc(freq[q.frequency])+'</span>':'')+'</div>'+
     (q.frequency?'<p class="meta exam-topic">知识点 · '+esc(q.knowledge_point)+'</p>':'')+
-    '<fieldset class="exam-options"><legend class="stem">'+esc(q.stem)+'</legend>'+Object.entries(q.options).map(([key,text])=>'<label class="choice"><input type="'+(q.type==='single'?'radio':'checkbox')+'" name="answer" value="'+key+'" '+(chosen.includes(key)?'checked':'')+'><span><b>'+key+'</b> '+esc(text)+'</span></label>').join('')+'</fieldset>'+
+    '<fieldset class="exam-options"><legend class="stem">'+esc(q.stem)+'</legend>'+Object.entries(q.options).map(([key,text])=>'<label class="choice"><input type="'+(q.type==='single'?'radio':'checkbox')+'" name="answer" value="'+key+'" '+(chosen.includes(key)?'checked':'')+'><span><b>'+key+'</b> '+esc(text)+'</span></label>').join('')+
+    '<label class="choice"><input type="'+(q.type==='single'?'radio':'checkbox')+'" name="answer" value="'+unsureAnswer+'" '+(chosen.includes(unsureAnswer)?'checked':'')+'><span>不会做</span></label></fieldset>'+
     '<div class="question-tools"><button type="button" class="text-action" id="mark-question" aria-pressed="'+active.marked.has(q.id)+'">'+(active.marked.has(q.id)?'取消待回看':'标为待回看')+'</button><button type="button" class="text-action" id="clear-answer" '+(chosen.length?'':'disabled')+'>清除作答</button></div></section>'+
-    '<details class="question-index"'+navOpen+'><summary>题号导航</summary><div class="question-map"></div><p>绿色为已作答，圆点为待回看。</p></details></div><div class="actions exam-actions"></div>',true);
+    '<details class="question-index"'+navOpen+'><summary>题号导航</summary><div class="question-map"></div><p>绿色为已选答案，浅黄色为不会做，圆点为待回看。</p></details></div><div class="actions exam-actions"></div>',true);
   panel.classList.add('exam');
   const options=content.querySelector('.exam-options');
   const clear=content.querySelector('#clear-answer');
@@ -379,7 +441,15 @@ function question(){
     renderNavigation(content);
     save();
   };
-  options.onchange=update;
+  options.onchange=event=>{
+    const changed=event.target;
+    if(changed.checked){
+      for(const input of options.querySelectorAll('[name=answer]:checked')){
+        if(input!==changed&&(changed.value===unsureAnswer||input.value===unsureAnswer))input.checked=false;
+      }
+    }
+    update();
+  };
   clear.onclick=()=>{
     for(const input of options.querySelectorAll('input:checked'))input.checked=false;
     update();
@@ -400,11 +470,15 @@ function question(){
   if(position>0)action('上一题',()=>go(position-1),'ghost');
   if(position<active.questions.length-1)action('下一题',()=>go(position+1));
   action('检查并完成',confirmSubmit,position===active.questions.length-1?'primary':'ghost');
+  action('暂时退出',exitExam,'ghost');
+  resumeClock();
 }
 function confirmSubmit(){
+  pauseClock();
+  clockQuestion=null;
   const blank=active.questions.filter(q=>!active.answers[q.id]?.length);
   const marked=active.questions.filter(q=>active.marked.has(q.id));
-  show('完成前确认','<p>已作答 '+(active.questions.length-blank.length)+' 题，共 '+active.questions.length+' 题。</p>'+
+  show('完成前确认',timerDisplay()+'<p>已作答 '+(active.questions.length-blank.length)+' 题，共 '+active.questions.length+' 题。</p>'+
     (blank.length?'<p class="note">还有 '+blank.length+' 题未作答。你可以回去检查，也可以提交。</p>':'<p class="note">所有题目已作答。</p>')+
     (marked.length?'<p>标了待回看的题目：'+marked.map(q=>active.questions.indexOf(q)+1).join('、')+'。</p>':'')+
     '<div class="actions"></div>'+feedback);
@@ -415,22 +489,36 @@ function confirmSubmit(){
     if(ready)return;
     const button=event.currentTarget;ready=true;button.disabled=true;
     const attempt=active;
+    pauseClock();
     message('正在提交答卷…');
     try{
       await attempt.queue;
       if(active!==attempt)return;
       const data=await api('submit',{id:attempt.id,answers:attempt.answers});
       result(data.result);
-    }catch(e){ready=false;button.disabled=false;message('提交未确认，请重试。'+(e.code?' '+e.message:''));}
+    }catch(e){ready=false;button.disabled=false;message('提交未确认，请重试。'+(e.code?' '+e.message:''));resumeClock();}
   });
+  resumeClock();
 }
 function result(){
+  pauseClock();
   const rows=masteryReport(paper,saved.answers);
+  const timing=saved.timing;
+  const timeNote=timing?.partial?'本次用时从更新后继续作答时开始记录。':'';
+  const questionDetails=paper.map((q,i)=>{
+    const answer=saved.answers[q.id]||[];
+    return {number:i+1,topic:q.knowledge_point,answer:answer.includes(unsureAnswer)?'不会做':answer.join('、')||'未作答',time:formatTime(timing?.questions[q.id])};
+  });
   const help='难度 1、2、3 分别按 1、1.5、2 加权。每项百分比为本次展现的权重 ÷ 抽到的总权重。未抽到的知识点未评估。';
   const items=rows.map(row=>'<details class="mastery-card" open><summary>'+esc(row.topic)+' · '+percent(row)+'%</summary>'+
     '<meter min="0" max="100" value="'+percent(row)+'" aria-label="'+esc(row.topic)+'掌握权重"></meter><ul>'+
     row.topics.map(t=>'<li>'+esc(t.topic)+' · '+percent(t)+'% · '+topicEvidence(t)+'（'+t.sampled+' 题）</li>').join('')+'</ul></details>').join('');
-  show('知识点掌握报告','<p>'+help+'</p><div class="mastery-grid">'+items+'</div><div class="actions"></div>',true);
+  const times='<details class="report-time"><summary>总用时 '+formatTime(timing?.total)+' · 查看逐题用时</summary>'+
+    (timeNote?'<p>'+timeNote+'</p>':'')+
+    '<table><thead><tr><th scope="col">题号</th><th scope="col">知识点与作答</th><th scope="col">用时</th></tr></thead><tbody>'+
+    questionDetails.map(row=>'<tr><th scope="row">'+row.number+'</th><td>'+esc(row.topic)+'<br>'+esc(row.answer)+'</td><td>'+row.time+'</td></tr>').join('')+
+    '</tbody></table></details>';
+  show('知识点掌握报告','<p>'+help+'</p>'+times+'<div class="mastery-grid">'+items+'</div><div class="actions"></div>',true);
   try{if(active)localStorage.removeItem(draftKey(active.id));}catch{}
   active=null;
   action('下载作答报告',()=>{
@@ -439,8 +527,10 @@ function result(){
       lines.push(row.topic+' · '+percent(row)+'%');
       row.topics.forEach(t=>lines.push('  '+t.topic+' · '+percent(t)+'% · '+topicEvidence(t)+'（'+t.sampled+' 题）'));
     }
-    lines.push('','逐题作答');
-    paper.forEach((q,i)=>lines.push((i+1)+' · '+q.knowledge_point+' · '+(saved.answers[q.id]?.join('、')||'未答')));
+    lines.push('','总用时 '+formatTime(timing?.total));
+    if(timeNote)lines.push(timeNote);
+    lines.push('','逐题作答与用时');
+    questionDetails.forEach(row=>lines.push(row.number+' · '+row.topic+' · '+row.answer+' · '+row.time));
     const url=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/plain;charset=utf-8'}));
     const link=document.createElement('a');
     link.href=url;link.download='高考物理检测报告.txt';link.click();
@@ -459,7 +549,8 @@ async function account(){
   }catch(e){login(modulePage);}
 }
 const loginButton=document.querySelector('#login');
-document.querySelector('.close').onclick=()=>panel.close();
+function exitExam(){pauseClock();panel.close();}
+document.querySelector('.close').onclick=exitExam;
 document.querySelector('#login').onclick=account;
 const familyForm=document.querySelector('#family-invite');
 const familyCode=document.querySelector('#family-code');
