@@ -32,7 +32,7 @@ label.choice{padding:9px 12px;border:1px solid var(--line);border-radius:10px;fo
 button:disabled{opacity:.55;cursor:wait} .status{overflow-wrap:anywhere}
 
 .family-form{margin-top:20px;max-width:480px}.family-form label{margin:0 0 4px}
-.family-entry{display:flex;gap:8px}.family-entry .field{margin:0;min-width:0}
+.family-entry{display:flex;gap:8px}.family-entry .field{margin:0;min-width:0;color:var(--ink);background:#fff;caret-color:var(--ink)}
 .family-entry button{background:#d9eeac;color:#163a2a;border:0;border-radius:9px;font-weight:750;padding:9px 15px;white-space:nowrap}
 #family-status{min-height:1.6em;margin-top:6px;font-size:.9rem}
 .admin-mode footer{display:none}.admin-heading{display:flex;justify-content:space-between;align-items:center;gap:15px;padding-top:30px;margin-bottom:20px}
@@ -80,12 +80,12 @@ dialog.exam{width:min(900px,100% - 28px);padding:24px}
 .resource-list p{margin:4px 0 8px;color:var(--muted);font-size:.94rem}
 .resource-list span{color:var(--muted);font-size:.85rem}
 @media(max-width:620px){.resource-list{grid-template-columns:1fr;gap:0}.resource-list article{padding-inline:2px}}
-</style></head>
+</style><style>.mastery-grid{display:grid;gap:10px;margin:16px 0}.mastery-card{padding:10px 12px;border:1px solid var(--line);border-radius:10px}.mastery-card summary{cursor:pointer;font-weight:700}.mastery-card meter{display:block;width:100%;margin:6px 0}.mastery-card li{margin:6px 0}.mastery-card ul{padding-left:1.5em}</style></head>
 <body>
 <header><div class="wrap top"><a class="brand" href="./"><span class="mark" aria-hidden="true">φ</span>物理家教</a><button id="login" type="button">输入邀请码</button></div></header>
 <main class="wrap" id="parent-page">
 <div class="hero"><div class="art" aria-hidden="true"><i class="orbit" style="--angle:-26deg"></i><i class="orbit" style="--angle:37deg"></i><i class="orbit" style="--angle:96deg"></i><i class="core"></i></div>
-<div class="hero-copy"><h1>初高中物理辅导</h1><p id="hero-description">输入老师发来的邀请码，开始或继续 30 题检测。</p><form id="family-invite" class="family-form"><label for="family-code">检测邀请码</label><div class="family-entry"><input id="family-code" name="code" class="field" placeholder="输入老师发来的邀请码" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button type="submit">进入检测</button></div><p role="status" id="family-status"></p></form></div></div>
+<div class="hero-copy"><h1>初高中物理辅导</h1><p id="hero-description">输入老师发来的邀请码，开始或继续检测。新卷共 20 题。</p><form id="family-invite" class="family-form"><label for="family-code">检测邀请码</label><div class="family-entry"><input id="family-code" name="code" class="field" placeholder="输入老师发来的邀请码" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button type="submit">进入检测</button></div><p role="status" id="family-status"></p></form></div></div>
 </main>
 
 <footer id="assessment-footer"><div class="wrap">作答仅保存在当前浏览器。完成后可下载报告发给老师。</div></footer>
@@ -108,50 +108,64 @@ function shuffle(items) {
   }
   return result;
 }
-function take(pool, quotas, preferred=false) {
-  const used=new Set(), result=[];
-  for (let d=1;d<=3;d++) {
-    const candidates=shuffle(pool.filter(q=>q.difficulty===d));
-    for (let i=0;i<quotas[d-1];i++) {
-      candidates.sort((a,b)=>Number(used.has(a.knowledge_point))-Number(used.has(b.knowledge_point)) ||
-        (preferred ? 'HML'.indexOf(a.frequency)-'HML'.indexOf(b.frequency) : 0));
-      const q=candidates.shift();
-      if(!q) throw Error('题池不足');
-      used.add(q.knowledge_point);
-      result.push(q);
-    }
-  }
-  return result;
-}
-function gaokao() {
-  const pools=groups.map(group=>bank.filter(q=>q.module===group));
-  function allocate(i,left) {
-    if(i===pools.length) return left.every(n=>n===0) ? [] : null;
-    const capacity=[1,2,3].map(d=>pools[i].filter(q=>q.difficulty===d).length);
-    const options=[];
-    for(let a=0;a<=Math.min(left[0],capacity[0],quotas[i]);a++){
-      for(let b=0;b<=Math.min(left[1],capacity[1],quotas[i]-a);b++){
-        const c=quotas[i]-a-b;
-        if(c<=Math.min(left[2],capacity[2])) options.push([a,b,c]);
+const shortPaperPlan=[
+  [[2,1],[1,1],[1,0]],
+  [[2,0],[2,1],[1,0]],
+  [[1,0],[1,0],[0,0]],
+  [[1,0],[1,0],[0,0]],
+  [[1,0],[0,0],[0,0]],
+  [[1,0],[0,2],[0,0]]
+];
+function gaokao(){
+  const used=new Set();
+  const questions=[];
+  for(const [block,plan] of shortPaperPlan.entries()){
+    for(const [level,counts] of plan.entries()){
+      for(const [kind,count] of counts.entries()){
+        const type=kind===0?'single':'multiple';
+        const pool=shuffle(bank.filter(q=>q.module===groups[block]&&q.difficulty===level+1&&q.type===type));
+        for(let i=0;i<count;i++){
+          pool.sort((a,b)=>Number(used.has(a.knowledge_point))-Number(used.has(b.knowledge_point))||
+            'HML'.indexOf(a.frequency)-'HML'.indexOf(b.frequency));
+          const question=pool.shift();
+          if(!question)throw Error('题池不足');
+          used.add(question.knowledge_point);
+          questions.push(question);
+        }
       }
     }
-    const balance = counts => counts.reduce((sum,n,j)=>sum+(n-quotas[i]*[10,15,5][j]/30)**2,0);
-    for(const counts of shuffle(options).sort((a,b)=>balance(a)-balance(b))){
-      const rest=allocate(i+1,left.map((x,j)=>x-counts[j]));
-      if(rest) return [counts,...rest];
-    }
-    return null;
   }
-  const allocation=allocate(0,[10,15,5]);
-  return pools.flatMap((pool,i)=>take(pool,allocation[i],true));
+  return questions;
 }
+
+function masteryReport(questions,answers){
+  const blocks=new Map(), topics=new Map();
+  for(const q of questions){
+    const weight=q.difficulty===1?1:q.difficulty===2?1.5:2;
+    const chosen=answers[q.id]||[];
+    const demonstrated=chosen.length===q.answer.length&&q.answer.every(key=>chosen.includes(key));
+    const block=blocks.get(q.module)||{topic:q.module.split('：').at(-1),earned:0,total:0,sampled:0};
+    const topic=topics.get(q.knowledge_point)||{topic:q.knowledge_point,module:q.module,earned:0,total:0,sampled:0,answered:0};
+    for(const row of [block,topic]){
+      row.total+=weight;
+      row.earned+=demonstrated?weight:0;
+      row.sampled++;
+    }
+    topic.answered+=Number(chosen.length>0);
+    blocks.set(q.module,block);
+    topics.set(q.knowledge_point,topic);
+  }
+  return [...blocks.entries()].map(([module,block])=>({...block,topics:[...topics.values()].filter(q=>q.module===module)}));
+}
+function percent(row){return Math.round(100*row.earned/row.total);}
+function topicEvidence(row){return row.answered===0?'待补答':row.earned===row.total?'已展现':'建议复核';}
 
   const localKey='physics-gk20261201-pages-v1';
   let permitted=false;
   let saved={answers:{}};
   try{saved=JSON.parse(localStorage.getItem(localKey)||'null')||saved;}catch{}
   const byId=new Map(bank.map(q=>[q.id,q]));
-  if(!Array.isArray(saved.ids)||saved.ids.length!==30||new Set(saved.ids).size!==30||saved.ids.some(id=>!byId.has(id)))saved={answers:{}};
+  if(!Array.isArray(saved.ids)||![20,30].includes(saved.ids.length)||new Set(saved.ids).size!==saved.ids.length||saved.ids.some(id=>!byId.has(id)))saved={answers:{}};
   let paper=saved.ids?.map(id=>byId.get(id));
   const saveOffline=()=>{try{localStorage.setItem(localKey,JSON.stringify(saved));}catch{}};
   const config=Promise.resolve({demo:false});
@@ -180,13 +194,7 @@ function gaokao() {
     if(path==='submit'){
       if(saved.result)return {result:saved.result};
       saved.answers=body.answers;
-      saved.result={correct:0,review:0,blank:0};
-      for(const q of paper){
-        const selected=body.answers[q.id]||[];
-        if(!selected.length)saved.result.blank++;
-        else if(q.answer.length===selected.length&&q.answer.every(value=>selected.includes(value)))saved.result.correct++;
-        else saved.result.review++;
-      }
+      saved.result={completed:true};
       saveOffline();
       return {result:saved.result};
     }
@@ -222,7 +230,7 @@ function modulePage(id){
   const n=id==='grade-10'?2:5;
   const max=id==='grade-10'?3:6;
   show(names[id],'<p>'+descriptions[index]+'</p>'+
-    (id==='competition'?'':'<p class="note">本次 '+(id==='gaokao'?30:12)+' 题。完成后可下载作答报告。</p>')+
+    (id==='competition'?'':'<p class="note">本次 '+(id==='gaokao'?(paper?.length||20):12)+' 题。完成后可下载作答报告。</p>')+
     (high?'<fieldset><legend>确认已学完的教材</legend><p>可按你学校的实际进度调整。</p>'+books.slice(0,max).map((b,i)=>'<label class="study"><input type="checkbox" value="'+b+'" '+(i<n?'checked':'')+'> '+b+'</label>').join('')+'</fieldset>':'')+
     '<div class="actions"></div>'+feedback);
   if(id==='competition')return;
@@ -406,13 +414,22 @@ function confirmSubmit(){
     }catch(e){ready=false;button.disabled=false;message('提交未确认，请重试。'+(e.code?' '+e.message:''));}
   });
 }
-function result(r){
-  const total=r.correct+r.review+r.blank, a=100*r.correct/total,b=100*(r.correct+r.review)/total;
-  show('作答报告已生成','<p>这是本次作答概览，可以帮助你安排下一步复习。</p><div class="summary"><div class="pie" role="img" aria-label="本次作答比例" style="--a:'+a+'%;--b:'+b+'%"></div><ul><li><i></i>本次答对 '+r.correct+' 题</li><li><i></i>可以再练 '+r.review+' 题</li><li><i></i>暂未作答 '+r.blank+' 题</li></ul></div><div class="actions"></div>');
+function result(){
+  const rows=masteryReport(paper,saved.answers);
+  const help='难度 1、2、3 分别按 1、1.5、2 加权。每项百分比为本次展现的权重 ÷ 抽到的总权重。未抽到的知识点未评估。';
+  const items=rows.map(row=>'<details class="mastery-card" open><summary>'+esc(row.topic)+' · '+percent(row)+'%</summary>'+
+    '<meter min="0" max="100" value="'+percent(row)+'" aria-label="'+esc(row.topic)+'掌握权重"></meter><ul>'+
+    row.topics.map(t=>'<li>'+esc(t.topic)+' · '+percent(t)+'% · '+topicEvidence(t)+'（'+t.sampled+' 题）</li>').join('')+'</ul></details>').join('');
+  show('知识点掌握报告','<p>'+help+'</p><div class="mastery-grid">'+items+'</div><div class="actions"></div>',true);
   try{if(active)localStorage.removeItem(draftKey(active.id));}catch{}
   active=null;
   action('下载作答报告',()=>{
-    const lines=['高考知识水平检测 · 作答报告','本次答对 '+r.correct+' 题','可以再练 '+r.review+' 题','暂未作答 '+r.blank+' 题','','逐题作答'];
+    const lines=['高考物理 · 知识点掌握报告',help,''];
+    for(const row of rows){
+      lines.push(row.topic+' · '+percent(row)+'%');
+      row.topics.forEach(t=>lines.push('  '+t.topic+' · '+percent(t)+'% · '+topicEvidence(t)+'（'+t.sampled+' 题）'));
+    }
+    lines.push('','逐题作答');
     paper.forEach((q,i)=>lines.push((i+1)+' · '+q.knowledge_point+' · '+(saved.answers[q.id]?.join('、')||'未答')));
     const url=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/plain;charset=utf-8'}));
     const link=document.createElement('a');
